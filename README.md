@@ -78,7 +78,3 @@ You can review or revoke it in System Settings › Privacy & Security › Automa
 
 ## License
 MIT, see [LICENSE](LICENSE).
-
----
-
-Made by [Newpress](https://applications.newpress.fr/en/), which also makes Mac apps: [PDF-Paddock](https://applications.newpress.fr/pdf-paddock/en/), [VistaDock](https://applications.newpress.fr/en/vistadock/) and [BrainBroom](https://applications.newpress.fr/en/brainbroom/).

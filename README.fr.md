@@ -81,7 +81,3 @@ Réglages Système › Confidentialité et sécurité › Automatisation.
 
 ## Licence
 MIT, voir [LICENSE](LICENSE).
-
----
-
-Réalisé par [Newpress](https://applications.newpress.fr/), qui fait aussi des applications Mac : [PDF-Paddock](https://applications.newpress.fr/pdf-paddock/fr/), [VistaDock](https://applications.newpress.fr/vistadock/) et [BrainBroom](https://applications.newpress.fr/brainbroom/).
