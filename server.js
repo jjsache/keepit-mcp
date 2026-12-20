@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Serveur MCP local pour Keep It (Mac) : lire, rechercher, créer et compléter des notes, ajouter des liens et des tags.
-// Il pilote l'app par AppleScript (osascript), sans jamais lire ses fichiers sur le disque.
-// Aucune suppression n'est exposée.
+// Local MCP server for Keep It (Mac): read, search, create and append to notes, add links and tags.
+// It drives the app through AppleScript (osascript) and never reads its files on disk.
+// No delete tool is exposed.
 
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -11,177 +11,178 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { markdownVersRtf, markdownVersTexte, nomDeFichier, titreDepuisTexte } from "./markdown.js";
+import { fileNameFor, markdownToPlainText, markdownToRtf, titleFromText } from "./markdown.js";
 
-const ICI = path.dirname(fileURLToPath(import.meta.url));
-const PONT = path.join(ICI, "scripts", "keepit.js");
-const SCRIPT_LIEN = path.join(ICI, "scripts", "ajouter-lien.applescript");
-const SCRIPT_IMPORT = path.join(ICI, "scripts", "importer-note.applescript");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BRIDGE = path.join(HERE, "scripts", "keepit.js");
+const LINK_SCRIPT = path.join(HERE, "scripts", "add-link.applescript");
+const IMPORT_SCRIPT = path.join(HERE, "scripts", "import-note.applescript");
 
-// execFile (sans shell) : les textes passent en arguments, jamais interprétés.
+// execFile (no shell): text travels as arguments and is never interpreted.
 function osascript(args) {
   return new Promise((resolve, reject) => {
     execFile("/usr/bin/osascript", args, { timeout: 60_000, maxBuffer: 50 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(messageErreur(stderr || err.message)));
+      if (err) reject(new Error(errorMessage(stderr || err.message)));
       else resolve(stdout.trim());
     });
   });
 }
 
-function messageErreur(brut) {
-  if (/-1743/.test(brut)) return "macOS refuse que Claude contrôle Keep It. Autorisez-le dans Réglages Système › Confidentialité et sécurité › Automatisation.";
-  if (/-1712/.test(brut)) return "Keep It ne répond pas (délai dépassé). Vérifiez qu'aucune fenêtre n'attend une réponse dans Keep It.";
-  return String(brut).trim();
+function errorMessage(raw) {
+  if (/-1743/.test(raw)) return "macOS does not allow controlling Keep It. Allow it in System Settings › Privacy & Security › Automation.";
+  if (/-1712/.test(raw)) return "Keep It is not responding (timeout). Check that no Keep It window is waiting for an answer.";
+  // osascript prefixes its errors with the script path and position: keep only the message.
+  return String(raw).replace(/^[\s\S]*?execution error: /, "").trim();
 }
 
-async function pont(action, params = {}) {
-  const sortie = await osascript(["-l", "JavaScript", PONT, JSON.stringify({ action, ...params })]);
-  const rep = JSON.parse(sortie);
-  if (!rep.ok) throw new Error(messageErreur(rep.erreur + (rep.numero ? ` (${rep.numero})` : "")));
-  return rep.r;
+async function bridge(action, params = {}) {
+  const out = await osascript(["-l", "JavaScript", BRIDGE, JSON.stringify({ action, ...params })]);
+  const reply = JSON.parse(out);
+  if (!reply.ok) throw new Error(errorMessage(reply.error + (reply.code ? ` (${reply.code})` : "")));
+  return reply.r;
 }
 
-function reponse(fn) {
+function respond(fn) {
   return async (args) => {
     try {
       const r = await fn(args);
       return { content: [{ type: "text", text: typeof r === "string" ? r : JSON.stringify(r, null, 2) }] };
     } catch (e) {
-      return { content: [{ type: "text", text: "Erreur : " + e.message }], isError: true };
+      return { content: [{ type: "text", text: "Error: " + e.message }], isError: true };
     }
   };
 }
 
-const LECTURE = { readOnlyHint: true, openWorldHint: false };
-const ECRITURE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+const READ = { readOnlyHint: true, openWorldHint: false };
+const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
-const tags = z.array(z.string().min(1)).describe("Noms de tags ; les tags manquants sont créés.");
-const idElement = z.string().min(1).describe("Id de l'élément Keep It (donné par rechercher ou lister_elements).");
-const idDestination = z.string().min(1).describe("Id d'un dossier ou d'un bundle (donné par lister_dossiers). Sans id : destination d'import par défaut de Keep It.");
+const tags = z.array(z.string().min(1)).describe("Tag names; missing tags are created.");
+const itemId = z.string().min(1).describe("Keep It item id (from search or list_items).");
+const destinationId = z.string().min(1).describe("Id of a folder or bundle (from list_folders). Without an id: Keep It's default import destination.");
 
-const server = new McpServer({ name: "keepit", version: "1.0.0" });
+const server = new McpServer({ name: "keepit", version: "1.1.0" });
 
-server.registerTool("lister_dossiers", {
-  title: "Lister les dossiers Keep It",
-  description: "Arborescence de Keep It : dossiers, bundles, étiquettes, tags et recherches enregistrées, avec leurs ids et le nombre d'éléments.",
-  annotations: LECTURE,
-}, reponse(() => pont("lister_dossiers")));
+server.registerTool("list_folders", {
+  title: "List Keep It folders",
+  description: "Keep It's structure: folders, bundles, labels, tags and saved searches, with their ids and item counts.",
+  annotations: READ,
+}, respond(() => bridge("list_folders")));
 
-server.registerTool("lister_elements", {
-  title: "Lister les éléments d'un groupe",
-  description: "Éléments d'un groupe Keep It, du plus récemment modifié au plus ancien (les récents gardent l'ordre de Keep It). Pour dossier, bundle, etiquette et recherche_enregistree, donner l'id ; pour tag, donner le nom.",
+server.registerTool("list_items", {
+  title: "List the items of a group",
+  description: "Items of a Keep It group, from most recently modified to oldest (recent items keep Keep It's order). For folder, bundle, label and saved_search, give the id; for tag, give the name.",
   inputSchema: {
-    groupe: z.enum(["tous", "recents", "favoris", "non_classes", "racine", "supprimes", "dossier", "bundle", "etiquette", "recherche_enregistree", "tag"]),
-    id: z.string().optional().describe("Id du dossier, bundle, étiquette ou recherche enregistrée."),
-    nom: z.string().optional().describe("Nom du tag (groupe = tag)."),
-    limite: z.number().int().min(1).max(500).optional().describe("Nombre maximum d'éléments (50 par défaut)."),
-    inclure_supprimes: z.boolean().optional().describe("Inclure les éléments à la corbeille de Keep It (non par défaut)."),
+    group: z.enum(["all", "recent", "favorites", "unfiled", "root", "trash", "folder", "bundle", "label", "saved_search", "tag"]),
+    id: z.string().optional().describe("Id of the folder, bundle, label or saved search."),
+    name: z.string().optional().describe("Tag name (group = tag)."),
+    limit: z.number().int().min(1).max(500).optional().describe("Maximum number of items (default 50)."),
+    include_deleted: z.boolean().optional().describe("Include items in Keep It's trash (default false)."),
   },
-  annotations: LECTURE,
-}, reponse((a) => {
-  if (["dossier", "bundle", "etiquette", "recherche_enregistree"].includes(a.groupe) && !a.id) throw new Error(`Le groupe « ${a.groupe} » demande un id.`);
-  if (a.groupe === "tag" && !a.nom) throw new Error("Le groupe « tag » demande un nom.");
-  return pont("lister_elements", a);
+  annotations: READ,
+}, respond((a) => {
+  if (["folder", "bundle", "label", "saved_search"].includes(a.group) && !a.id) throw new Error(`The "${a.group}" group needs an id.`);
+  if (a.group === "tag" && !a.name) throw new Error('The "tag" group needs a name.');
+  return bridge("list_items", a);
 }));
 
-server.registerTool("rechercher", {
-  title: "Rechercher dans Keep It",
-  description: "Recherche sans tenir compte des majuscules ni des accents. Tous les mots doivent être présents. Cherche par défaut dans le nom, les tags, les commentaires et le texte complet ; renvoie un extrait quand le texte correspond.",
+server.registerTool("search", {
+  title: "Search Keep It",
+  description: "Search ignoring case and accents. All words must be present. Searches names, tags, comments and full text by default; returns an excerpt when the text matches.",
   inputSchema: {
-    texte: z.string().min(1).describe("Mots à chercher."),
-    dans: z.array(z.enum(["nom", "tags", "commentaires", "contenu"])).optional().describe("Limiter la recherche à ces champs."),
-    limite: z.number().int().min(1).max(100).optional().describe("Nombre maximum de résultats (20 par défaut)."),
-    inclure_supprimes: z.boolean().optional().describe("Chercher aussi dans la corbeille de Keep It."),
+    text: z.string().min(1).describe("Words to search for."),
+    fields: z.array(z.enum(["name", "tags", "comments", "content"])).optional().describe("Limit the search to these fields."),
+    limit: z.number().int().min(1).max(100).optional().describe("Maximum number of results (default 20)."),
+    include_deleted: z.boolean().optional().describe("Also search Keep It's trash."),
   },
-  annotations: LECTURE,
-}, reponse((a) => pont("rechercher", a)));
+  annotations: READ,
+}, respond((a) => bridge("search", a)));
 
-server.registerTool("lire_element", {
-  title: "Lire un élément Keep It",
-  description: "Métadonnées et texte brut d'un élément (note, texte, PDF, lien…), avec listes de contrôle et passages surlignés s'il y en a. Les longs textes sont découpés : utiliser debut pour lire la suite.",
+server.registerTool("read_item", {
+  title: "Read a Keep It item",
+  description: "Metadata and plain text of an item (note, text, PDF, link…), with checklists and highlights when there are any. Long text is returned in chunks: use offset to read the rest.",
   inputSchema: {
-    id: idElement,
-    debut: z.number().int().min(0).optional().describe("Position de départ dans le texte (0 par défaut)."),
-    max_caracteres: z.number().int().min(1).max(100_000).optional().describe("Nombre maximum de caractères renvoyés (20 000 par défaut)."),
+    id: itemId,
+    offset: z.number().int().min(0).optional().describe("Start position in the text (default 0)."),
+    max_chars: z.number().int().min(1).max(100_000).optional().describe("Maximum number of characters returned (default 20,000)."),
   },
-  annotations: LECTURE,
-}, reponse((a) => pont("lire_element", a)));
+  annotations: READ,
+}, respond((a) => bridge("read_item", a)));
 
-server.registerTool("creer_note", {
-  title: "Créer une note Keep It",
-  description: "Crée une nouvelle note Keep It mise en forme, dans un dossier ou un bundle si un id est donné. Le texte peut être écrit en Markdown (titres #, **gras**, *italique*, listes, cases - [ ], liens) : il est converti en vraie mise en forme, sans aucun signe Markdown visible. La création prend une à quelques secondes.",
+server.registerTool("create_note", {
+  title: "Create a Keep It note",
+  description: "Creates a new formatted Keep It note, in a folder or bundle if an id is given. The text can be written in Markdown (# headings, **bold**, *italic*, lists, - [ ] checkboxes, links): it is turned into real formatting, with no Markdown syntax left visible. Creation takes one to a few seconds.",
   inputSchema: {
-    texte: z.string().min(1).describe("Contenu de la note, en Markdown ou en texte simple."),
-    nom: z.string().optional().describe("Titre ; sinon la première ligne du texte. Keep It remplace / et : par -."),
-    dossier_id: idDestination.optional(),
+    text: z.string().min(1).describe("Content of the note, in Markdown or plain text."),
+    name: z.string().optional().describe('Title; otherwise the first line of the text. Keep It replaces "/" and ":" with "-".'),
+    folder_id: destinationId.optional(),
     tags: tags.optional(),
   },
-  annotations: ECRITURE,
-}, reponse(async (a) => {
-  const nom = a.nom?.trim() || titreDepuisTexte(a.texte);
-  const nomFichier = nomDeFichier(nom);
-  const dossier = await mkdtemp(path.join(os.tmpdir(), "keepit-mcp-"));
-  const depuis = Date.now();
+  annotations: WRITE,
+}, respond(async (a) => {
+  const name = a.name?.trim() || titleFromText(a.text);
+  const fileName = fileNameFor(name);
+  const dir = await mkdtemp(path.join(os.tmpdir(), "keepit-mcp-"));
+  const since = Date.now();
   try {
-    const rtf = await markdownVersRtf(a.texte, dossier, nomFichier);
-    const ok = await osascript([SCRIPT_IMPORT, rtf, a.dossier_id || "", ...(a.tags || [])]);
-    if (ok !== "true") throw new Error("Keep It n'a pas accepté l'import de la note.");
+    const rtf = await markdownToRtf(a.text, dir, fileName);
+    const ok = await osascript([IMPORT_SCRIPT, rtf, a.folder_id || "", ...(a.tags || [])]);
+    if (ok !== "true") throw new Error("Keep It did not accept the note import.");
   } catch (e) {
-    await rm(dossier, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
     throw e;
   }
-  // L'import est asynchrone : on attend que la note apparaisse (20 s au plus).
-  for (let essai = 0; essai < 40; essai++) {
+  // The import is asynchronous: wait for the note to appear (20 s at most).
+  for (let attempt = 0; attempt < 40; attempt++) {
     await new Promise((r) => setTimeout(r, 500));
-    const note = await pont("trouver_import", { nomFichier, depuis }).catch(() => null);
+    const note = await bridge("find_import", { fileName, since }).catch(() => null);
     if (note) {
-      await rm(dossier, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
       return note;
     }
   }
-  // Fichier temporaire gardé : Keep It est peut-être encore en train de le copier.
-  return `Import lancé, mais la note « ${nom} » n'est pas encore visible dans Keep It. Vérifier dans quelques secondes avec rechercher.`;
+  // Temporary file kept: Keep It may still be copying it.
+  return `Import started, but the note "${name}" is not visible in Keep It yet. Check again in a few seconds with search.`;
 }));
 
-server.registerTool("ajouter_a_note", {
-  title: "Ajouter du texte à une note",
-  description: "Ajoute du texte à la fin d'une note ou d'un fichier texte modifiable existant. Keep It n'accepte ici que du texte brut : le Markdown éventuel est converti en texte simple (puces •, cases ☐ ☑, liens « texte (adresse) »), sans signe Markdown visible.",
+server.registerTool("append_to_note", {
+  title: "Append text to a note",
+  description: "Appends text to the end of an existing note or editable text file. Keep It only accepts plain text here: any Markdown is turned into plain text (• bullets, ☐ ☑ checkboxes, \"text (address)\" links), with no Markdown syntax left visible.",
   inputSchema: {
-    id: idElement,
-    texte: z.string().min(1).describe("Texte à ajouter à la fin, en Markdown ou en texte simple."),
+    id: itemId,
+    text: z.string().min(1).describe("Text to append, in Markdown or plain text."),
   },
-  annotations: ECRITURE,
-}, reponse(async (a) => pont("ajouter_a_note", { id: a.id, texte: await markdownVersTexte(a.texte) })));
+  annotations: WRITE,
+}, respond(async (a) => bridge("append_to_note", { id: a.id, text: await markdownToPlainText(a.text) })));
 
-server.registerTool("ajouter_lien", {
-  title: "Enregistrer un lien web",
-  description: "Enregistre une adresse web dans Keep It. L'import est asynchrone : l'élément apparaît quelques secondes plus tard.",
+server.registerTool("add_link", {
+  title: "Save a web link",
+  description: "Saves a web address in Keep It. The import is asynchronous: the item appears a few seconds later.",
   inputSchema: {
-    url: z.string().regex(/^https?:\/\/\S+$/i, "Adresse http ou https attendue.").describe("Adresse de la page."),
-    nom: z.string().optional().describe("Nom de l'élément ; sinon le titre de la page ou l'adresse."),
-    dossier_id: idDestination.optional(),
+    url: z.string().regex(/^https?:\/\/\S+$/i, "An http or https address is expected.").describe("Address of the page."),
+    name: z.string().optional().describe("Item name; otherwise the page title or the address."),
+    folder_id: destinationId.optional(),
     tags: tags.optional(),
-    hors_ligne: z.boolean().optional().describe("true : enregistrer aussi une copie de la page (non par défaut)."),
+    offline: z.boolean().optional().describe("true: also save a copy of the page (default false)."),
   },
-  annotations: { ...ECRITURE, openWorldHint: true },
-}, reponse(async (a) => {
-  const ok = await osascript([SCRIPT_LIEN, a.url, a.nom || "", a.dossier_id || "", String(!!a.hors_ligne), ...(a.tags || [])]);
-  if (ok !== "true") throw new Error("Keep It n'a pas accepté le lien.");
-  return "Lien envoyé à Keep It. L'élément apparaîtra dans quelques secondes.";
+  annotations: { ...WRITE, openWorldHint: true },
+}, respond(async (a) => {
+  const ok = await osascript([LINK_SCRIPT, a.url, a.name || "", a.folder_id || "", String(!!a.offline), ...(a.tags || [])]);
+  if (ok !== "true") throw new Error("Keep It did not accept the link.");
+  return "Link sent to Keep It. The item will appear in a few seconds.";
 }));
 
-server.registerTool("etiqueter", {
-  title: "Ajouter ou retirer des tags",
-  description: "Ajoute et/ou retire des tags sur un ou plusieurs éléments. Les tags manquants sont créés.",
+server.registerTool("tag_items", {
+  title: "Add or remove tags",
+  description: "Adds and/or removes tags on one or more items. Missing tags are created.",
   inputSchema: {
-    ids: z.array(idElement).min(1),
-    ajouter: tags.optional(),
-    retirer: z.array(z.string().min(1)).optional().describe("Tags à retirer (sans tenir compte des majuscules ni des accents)."),
+    ids: z.array(itemId).min(1),
+    add: tags.optional(),
+    remove: z.array(z.string().min(1)).optional().describe("Tags to remove (ignoring case and accents)."),
   },
-  annotations: { ...ECRITURE, idempotentHint: true },
-}, reponse((a) => {
-  if (!a.ajouter?.length && !a.retirer?.length) throw new Error("Rien à faire : donner ajouter ou retirer.");
-  return pont("etiqueter", a);
+  annotations: { ...WRITE, idempotentHint: true },
+}, respond((a) => {
+  if (!a.add?.length && !a.remove?.length) throw new Error("Nothing to do: give add or remove.");
+  return bridge("tag_items", a);
 }));
 
 await server.connect(new StdioServerTransport());

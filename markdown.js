@@ -1,48 +1,48 @@
-// Conversion du texte écrit par Claude (souvent du Markdown) pour Keep It.
-// JJ ne veut jamais voir de syntaxe Markdown (#, **, - [ ]) dans ses notes :
-// - note neuve : Markdown → HTML → RTF (textutil), importé ensuite par Keep It comme une vraie note mise en forme ;
-// - ajout à une note : Keep It n'accepte que du texte brut, donc Markdown → texte simple (puces •, cases ☐ ☑).
+// Converts the text Claude writes (often Markdown) for Keep It, so no Markdown syntax (#, **, - [ ])
+// ever shows up in a note:
+// - new note: Markdown → HTML → RTF (textutil), then imported by Keep It as a real formatted note;
+// - appending to a note: Keep It only accepts plain text there, so Markdown → plain text (• bullets, ☐ ☑ boxes).
 
 import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Marked } from "marked";
 
-const echapper = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// Police des notes Keep It : Helvetica Neue 12 pt. Tailles en px : textutil les reprend telles quelles en points.
+// Keep It's note font: Helvetica Neue 12 pt. Sizes in px: textutil keeps them as points.
 const CSS = 'body{font-family:"Helvetica Neue";font-size:12px;color:#000} h1{font-size:20px} h2{font-size:16px} h3,h4,h5,h6{font-size:14px} a{color:#0000e9} code,pre{font-family:Menlo;font-size:11px}';
 
-function convertisseur({ pourTexteBrut }) {
+function converter({ plainText }) {
   return new Marked({
     gfm: true,
     breaks: true,
     renderer: {
-      // HTML brut affiché tel quel ; images remplacées par un lien (textutil irait sinon les chercher sur internet).
+      // Raw HTML is shown as text; images become links (otherwise textutil would fetch them from the internet).
       html({ text }) {
-        return echapper(text);
+        return escapeHtml(text);
       },
       image({ href, text }) {
-        return pourTexteBrut ? echapper(`${text || "image"} (${href})`) : `<a href="${echapper(href)}">${echapper(text || href)}</a>`;
+        return plainText ? escapeHtml(`${text || "image"} (${href})`) : `<a href="${escapeHtml(href)}">${escapeHtml(text || href)}</a>`;
       },
       link({ href, tokens }) {
-        if (!pourTexteBrut) return false; // rendu par défaut : lien cliquable
-        const texte = this.parser.parseInline(tokens);
-        return texte === echapper(href) ? texte : `${texte} (${echapper(href)})`;
+        if (!plainText) return false; // default rendering: a clickable link
+        const text = this.parser.parseInline(tokens);
+        return text === escapeHtml(href) ? text : `${text} (${escapeHtml(href)})`;
       },
       checkbox({ checked }) {
         return checked ? "☑ " : "☐ ";
       },
-      // Listes de tâches (et toutes les listes en texte brut) : puces écrites en toutes lettres,
-      // sinon on aurait « • ☐ tâche », et le texte brut perdrait ses puces.
+      // Task lists (and every list in plain text): bullets written out as characters,
+      // otherwise we would get "• ☐ task", and plain text would lose its bullets.
       list(token) {
-        if (!pourTexteBrut && !token.items.some((item) => item.task)) return false;
-        const debut = Number(token.start) || 1;
+        if (!plainText && !token.items.some((item) => item.task)) return false;
+        const start = Number(token.start) || 1;
         return token.items
           .map((item, i) => {
-            const puce = item.task ? "" : token.ordered ? `${debut + i}. ` : "• ";
-            const contenu = this.parser.parse(item.tokens).trim().replace(/^<p>/, "").replace(/<\/p>$/, "");
-            return `<div>${puce}${contenu}</div>\n`;
+            const bullet = item.task ? "" : token.ordered ? `${start + i}. ` : "• ";
+            const content = this.parser.parse(item.tokens).trim().replace(/^<p>/, "").replace(/<\/p>$/, "");
+            return `<div>${bullet}${content}</div>\n`;
           })
           .join("");
       },
@@ -50,54 +50,54 @@ function convertisseur({ pourTexteBrut }) {
   });
 }
 
-const versRiche = convertisseur({ pourTexteBrut: false });
-const versBrut = convertisseur({ pourTexteBrut: true });
+const toRich = converter({ plainText: false });
+const toPlain = converter({ plainText: true });
 
-function page(corps, style = "") {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${style}</style></head><body>${corps}</body></html>`;
+function page(body, style = "") {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${style}</style></head><body>${body}</body></html>`;
 }
 
-function textutil(args, entree) {
+function textutil(args, input) {
   return new Promise((resolve, reject) => {
     const p = spawn("/usr/bin/textutil", args);
-    let sortie = "";
-    let erreur = "";
-    p.stdout.on("data", (d) => (sortie += d));
-    p.stderr.on("data", (d) => (erreur += d));
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
     p.on("error", reject);
-    p.on("close", (code) => (code === 0 ? resolve(sortie) : reject(new Error("textutil : " + (erreur.trim() || "code " + code)))));
-    p.stdin.end(entree);
+    p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error("textutil: " + (err.trim() || "exit code " + code)))));
+    p.stdin.end(input);
   });
 }
 
-// Écrit `<dossier>/<nomFichier>.rtf` et renvoie son chemin.
-export async function markdownVersRtf(markdown, dossier, nomFichier) {
-  const html = path.join(dossier, "note.html");
-  const rtf = path.join(dossier, nomFichier + ".rtf");
-  await writeFile(html, page(versRiche.parse(markdown), CSS), "utf8");
+// Writes `<dir>/<fileName>.rtf` and returns its path.
+export async function markdownToRtf(markdown, dir, fileName) {
+  const html = path.join(dir, "note.html");
+  const rtf = path.join(dir, fileName + ".rtf");
+  await writeFile(html, page(toRich.parse(markdown), CSS), "utf8");
   await textutil(["-format", "html", "-convert", "rtf", "-output", rtf, html], "");
   return rtf;
 }
 
-export async function markdownVersTexte(markdown) {
-  const texte = await textutil(["-stdin", "-format", "html", "-convert", "txt", "-stdout"], page(versBrut.parse(markdown)));
-  // textutil rend les <br> en séparateurs Unicode (U+2028, U+2029) : on remet de vrais retours à la ligne.
-  return texte.replace(/[\u2028\u2029]/g, "\n").replace(/\s+$/, "");
+export async function markdownToPlainText(markdown) {
+  const text = await textutil(["-stdin", "-format", "html", "-convert", "txt", "-stdout"], page(toPlain.parse(markdown)));
+  // textutil turns <br> into Unicode line/paragraph separators: put real line breaks back.
+  return text.replace(/[\p{Zl}\p{Zp}]/gu, "\n").replace(/\s+$/, "");
 }
 
-// Titre d'une note sans nom : première ligne non vide, débarrassée des signes Markdown.
-export function titreDepuisTexte(markdown) {
-  const ligne = String(markdown).split("\n").map((l) => l.trim()).find(Boolean) || "Note";
-  const titre = ligne
+// Title of a note with no name: first non-empty line, stripped of Markdown syntax.
+export function titleFromText(markdown) {
+  const line = String(markdown).split("\n").map((l) => l.trim()).find(Boolean) || "Note";
+  const title = line
     .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|__|\*|_|`|~~)/g, "")
     .trim();
-  return (titre || "Note").slice(0, 80);
+  return (title || "Note").slice(0, 80);
 }
 
-// Keep It nomme la note d'après le fichier, et ses noms sont des noms de fichiers : / et : y sont refusés
-// (un renommage qui les contient est ignoré sans erreur). On les remplace donc par « - ».
-export function nomDeFichier(nom) {
-  return nom.replace(/[/:]/g, "-").replace(/^\.+/, "").trim().slice(0, 120) || "Note";
+// Keep It names a note after its file, and its names are file names: "/" and ":" are rejected
+// (a rename containing them is silently ignored). So they are replaced with "-".
+export function fileNameFor(name) {
+  return name.replace(/[/:]/g, "-").replace(/^\.+/, "").trim().slice(0, 120) || "Note";
 }

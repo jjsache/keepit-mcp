@@ -1,7 +1,7 @@
--- Ajoute un lien web à Keep It. Lancé par server.js via :
---   osascript scripts/ajouter-lien.applescript <url> <nom> <id dossier ou bundle> <hors ligne true|false> [tags…]
--- Le nom et l'id peuvent être vides. En AppleScript (et non JXA) car seul AppleScript
--- sait passer une liste de tags à « add link ».
+-- Adds a web link to Keep It. Run by server.js as:
+--   osascript scripts/add-link.applescript <url> <name> <folder or bundle id> <offline true|false> [tags…]
+-- Name and id may be empty. Written in AppleScript (not JXA) because only AppleScript
+-- can pass a list of tags to "add link".
 
 on run argv
 	set theURL to item 1 of argv
@@ -26,7 +26,7 @@ on run argv
 			else if exists bundle id groupId then
 				set theGroup to bundle id groupId
 			else
-				error "Aucun dossier ni bundle avec l'id " & groupId
+				error "No folder or bundle with id " & groupId
 			end if
 			if theName is "" then
 				return add link theURL save for offline offline to theGroup with tags theTags

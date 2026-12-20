@@ -8,16 +8,18 @@ Le serveur pilote l'app par AppleScript ; il ne lit jamais les fichiers de Keep 
 > Projet indépendant, sans lien avec l'éditeur de Keep It. « Keep It » est une marque de son propriétaire.
 
 ## Outils
+Les noms des outils sont en anglais, comme leurs paramètres et leurs résultats.
+
 | Outil | Rôle |
 |---|---|
-| `lister_dossiers` | dossiers, bundles, étiquettes, tags (avec nombre d'éléments), recherches enregistrées |
-| `lister_elements` | éléments d'un groupe : tous, récents, favoris, non classés, racine, corbeille, dossier, bundle, étiquette, tag… |
-| `rechercher` | dans le nom, les tags, les commentaires et le texte complet ; sans tenir compte des majuscules ni des accents |
-| `lire_element` | texte et métadonnées d'un élément (texte long découpé en morceaux) |
-| `creer_note` | nouvelle note **mise en forme** (titres, gras, italique, listes, cases ☐ ☑, liens), dans un dossier ou un bundle, avec tags |
-| `ajouter_a_note` | ajouter du texte à la fin d'une note existante (texte simple : Keep It n'accepte que ça ici) |
-| `ajouter_lien` | enregistrer une page web (copie hors ligne en option) |
-| `etiqueter` | ajouter ou retirer des tags |
+| `list_folders` | dossiers, bundles, étiquettes, tags (avec nombre d'éléments), recherches enregistrées |
+| `list_items` | éléments d'un groupe : tous, récents, favoris, non classés, racine, corbeille, dossier, bundle, étiquette, tag… |
+| `search` | dans le nom, les tags, les commentaires et le texte complet ; sans tenir compte des majuscules ni des accents |
+| `read_item` | texte et métadonnées d'un élément (texte long découpé en morceaux) |
+| `create_note` | nouvelle note **mise en forme** (titres, gras, italique, listes, cases ☐ ☑, liens), dans un dossier ou un bundle, avec tags |
+| `append_to_note` | ajouter du texte à la fin d'une note existante (texte simple : Keep It n'accepte que ça ici) |
+| `add_link` | enregistrer une page web (copie hors ligne en option) |
+| `tag_items` | ajouter ou retirer des tags |
 
 Claude écrit souvent en Markdown. Ce Markdown n'apparaît jamais tel quel dans Keep It :
 - note neuve : Markdown → HTML (`marked`) → RTF (`textutil`, outil du Mac), puis import du RTF par Keep It,
@@ -61,8 +63,8 @@ Réglages Système › Confidentialité et sécurité › Automatisation.
 - `server.js` : le serveur MCP (outils et vérification des paramètres).
 - `scripts/keepit.js` : les commandes envoyées à Keep It (JavaScript pour macOS).
 - `markdown.js` : conversion du Markdown (note mise en forme ou texte simple).
-- `scripts/importer-note.applescript` : import du RTF comme note, avec dossier et tags.
-- `scripts/ajouter-lien.applescript` : ajout de lien, en AppleScript, seul langage capable de passer des tags à cette commande.
+- `scripts/import-note.applescript` : import du RTF comme note, avec dossier et tags.
+- `scripts/add-link.applescript` : ajout de lien, en AppleScript, seul langage capable de passer des tags à cette commande.
 
 ## Particularités de Keep It découvertes
 - Le paramètre « with tags » refuse les listes envoyées depuis JavaScript : les tags sont écrits
@@ -79,3 +81,7 @@ Réglages Système › Confidentialité et sécurité › Automatisation.
 
 ## Licence
 MIT, voir [LICENSE](LICENSE).
+
+---
+
+Réalisé par [Newpress](https://applications.newpress.fr/), qui fait aussi des applications Mac : [PDF-Paddock](https://applications.newpress.fr/pdf-paddock/fr/), [VistaDock](https://applications.newpress.fr/vistadock/) et [BrainBroom](https://applications.newpress.fr/brainbroom/).

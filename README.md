@@ -8,18 +8,16 @@ The server drives the app through AppleScript. It never reads Keep It's files on
 > Independent project, not affiliated with the maker of Keep It. "Keep It" is a trademark of its owner.
 
 ## Tools
-Tool names are in French; their parameters and results are documented in the tool descriptions that MCP clients display.
-
 | Tool | What it does |
 |---|---|
-| `lister_dossiers` | list folders, bundles, labels, tags (with item counts) and saved searches |
-| `lister_elements` | list the items of a group: all, recent, favorites, unfiled, root, trash, folder, bundle, label, tag… |
-| `rechercher` | search names, tags, comments and full text, ignoring case and accents |
-| `lire_element` | read an item's text and metadata (long text is returned in chunks) |
-| `creer_note` | create a **formatted** note (headings, bold, italic, lists, ☐ ☑ checkboxes, links) in a folder or bundle, with tags |
-| `ajouter_a_note` | append text to the end of an existing note (plain text only: that is all Keep It accepts there) |
-| `ajouter_lien` | save a web page (optional offline copy) |
-| `etiqueter` | add or remove tags |
+| `list_folders` | list folders, bundles, labels, tags (with item counts) and saved searches |
+| `list_items` | list the items of a group: all, recent, favorites, unfiled, root, trash, folder, bundle, label, tag… |
+| `search` | search names, tags, comments and full text, ignoring case and accents |
+| `read_item` | read an item's text and metadata (long text is returned in chunks) |
+| `create_note` | create a **formatted** note (headings, bold, italic, lists, ☐ ☑ checkboxes, links) in a folder or bundle, with tags |
+| `append_to_note` | append text to the end of an existing note (plain text only: that is all Keep It accepts there) |
+| `add_link` | save a web page (optional offline copy) |
+| `tag_items` | add or remove tags |
 
 Claude often writes Markdown. That Markdown never shows up raw in Keep It:
 - new note: Markdown → HTML (`marked`) → RTF (`textutil`, built into macOS), then Keep It imports the RTF
@@ -62,8 +60,8 @@ You can review or revoke it in System Settings › Privacy & Security › Automa
 - `server.js`: the MCP server (tools and parameter checks).
 - `scripts/keepit.js`: the commands sent to Keep It (JavaScript for Automation).
 - `markdown.js`: Markdown conversion (formatted note or plain text).
-- `scripts/importer-note.applescript`: imports the RTF as a note, with folder and tags.
-- `scripts/ajouter-lien.applescript`: adds a link, in AppleScript, the only language that can pass tags to that command.
+- `scripts/import-note.applescript`: imports the RTF as a note, with folder and tags.
+- `scripts/add-link.applescript`: adds a link, in AppleScript, the only language that can pass tags to that command.
 
 ## Keep It quirks discovered along the way
 - The "with tags" parameter rejects lists sent from JavaScript, so tags are written directly to the
@@ -80,3 +78,7 @@ You can review or revoke it in System Settings › Privacy & Security › Automa
 
 ## License
 MIT, see [LICENSE](LICENSE).
+
+---
+
+Made by [Newpress](https://applications.newpress.fr/en/), which also makes Mac apps: [PDF-Paddock](https://applications.newpress.fr/pdf-paddock/en/), [VistaDock](https://applications.newpress.fr/en/vistadock/) and [BrainBroom](https://applications.newpress.fr/en/brainbroom/).

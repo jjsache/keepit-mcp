@@ -1,7 +1,7 @@
--- Importe un fichier RTF dans Keep It en le convertissant en note. Lancé par server.js via :
---   osascript scripts/importer-note.applescript <chemin du .rtf> <id dossier ou bundle> [tags…]
--- L'id peut être vide (destination d'import par défaut). L'import est asynchrone :
--- server.js retrouve ensuite la note par son nom et sa date d'ajout.
+-- Imports an RTF file into Keep It, converting it to a note. Run by server.js as:
+--   osascript scripts/import-note.applescript <path to the .rtf> <folder or bundle id> [tags…]
+-- The id may be empty (Keep It's default import destination). The import is asynchronous:
+-- server.js then finds the note by its name and date added.
 
 on run argv
 	set theFile to POSIX file (item 1 of argv)
@@ -20,7 +20,7 @@ on run argv
 			else if exists bundle id groupId then
 				set theGroup to bundle id groupId
 			else
-				error "Aucun dossier ni bundle avec l'id " & groupId
+				error "No folder or bundle with id " & groupId
 			end if
 			return add files {theFile} by copying converting text files true always keep both true to theGroup with tags theTags
 		end if
